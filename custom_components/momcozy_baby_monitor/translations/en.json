@@ -56,12 +56,14 @@
         "data": {
           "keep_connected": "Keep connected",
           "wake_on_snapshot": "Wake for snapshots",
+          "include_audio": "Include audio",
           "motion_sensitivity": "Motion sensitivity",
           "scan_interval": "Scan interval"
         },
         "data_description": {
           "keep_connected": "Hold the camera session open so video and snapshots are ready instantly. The BM04 serves one client at a time, so while this is on the Momcozy app cannot connect. Turn it off to share the camera: the session then starts on demand and is released a minute after the last viewer leaves.",
           "wake_on_snapshot": "Allow snapshot and thumbnail requests to connect to a cold camera. Leave this off to prevent Home Assistant dashboards from taking the camera session away from the Momcozy app.",
+          "include_audio": "Carry the sound from the camera's microphone in the live stream. The camera sends G.711 audio, which is encoded as AAC while somebody is watching. Turn this off for a video-only stream. Cameras that send JPEG images have no audio.",
           "motion_sensitivity": "How much a frame has to differ from the one before it to count as motion, as a multiple of the difference this camera shows when nothing is happening. Lower catches more and reports more false alarms.",
           "scan_interval": "How often the account is polled for camera names, availability and rotated local keys. It does not affect the video, which is pushed."
         }

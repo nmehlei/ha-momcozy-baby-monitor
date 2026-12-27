@@ -48,12 +48,23 @@ def mock_api_client(camera_states, streams) -> Generator:
 
 # An encoder that needs no ffmpeg on the machine running the tests. It records
 # its pid so a test can prove the process is reaped, and answers every read of
-# its stdin with a chunk that starts like an MPEG-TS packet.
+# its stdin with a chunk that starts like an MPEG-TS packet. Asked for ADTS, it
+# stands in for the audio encoder instead: every read is answered with one ADTS
+# frame whose payload says how many bytes were read.
 FAKE_ENCODER = """#!/usr/bin/env python3
 import os, pathlib, sys
 
-pathlib.Path(__file__ + ".pid").write_text(str(os.getpid()))
 out = sys.stdout.buffer
+if "adts" in sys.argv:
+    pathlib.Path(__file__ + ".audio.pid").write_text(str(os.getpid()))
+    while chunk := sys.stdin.buffer.read1(65536):
+        body = len(chunk).to_bytes(4, "big") + b"aac"
+        size = 7 + len(body)
+        out.write(bytes([0xFF, 0xF1, 0x60, 0x40 | (size >> 11), (size >> 3) & 0xFF,
+                         ((size & 7) << 5) | 0x1F, 0xFC]) + body)
+        out.flush()
+    sys.exit(0)
+pathlib.Path(__file__ + ".pid").write_text(str(os.getpid()))
 while sys.stdin.buffer.read1(65536):
     out.write(b"\\x47" + bytes(1879))
     out.flush()

@@ -1,17 +1,30 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import os
 from pathlib import Path
 
 import aiohttp
 import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.momcozy_baby_monitor.const import (
+    CONF_INCLUDE_AUDIO,
+    DOMAIN,
+)
 from custom_components.momcozy_baby_monitor.stream_server import (
     OUTPUT_FRAME_RATE,
     encoder_arguments,
 )
-from tests.doubles import DEVICE_ID, JPEG
+from tests.doubles import (
+    DEVICE_ID,
+    ENTRY_DATA,
+    JPEG,
+    audio_frame,
+    deliver_media,
+    video_frame,
+)
 
 
 async def _read_encoded(
@@ -154,3 +167,204 @@ async def test_nothing_binds_a_port_until_a_url_is_asked_for(
     assert stream_server._runner is None
     assert await stream_server.async_url("not-a-camera") is None
     assert stream_server._runner is None
+
+
+async def _read_all(url: str, deadline_seconds: float = 30.0) -> bytes:
+    """Read a stream the server ends by itself."""
+    async with aiohttp.ClientSession() as session, session.get(url) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "video/mp2t"
+        async with asyncio.timeout(deadline_seconds):
+            return await response.read()
+
+
+async def test_an_h264_camera_is_passed_through_without_an_encoder(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    camera_stream.deliver_video(
+        video_frame(0, codec="h264", keyframe=True), video_frame(1, codec="h264")
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert len(body) % 188 == 0
+    assert body[0] == 0x47
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_an_h265_camera_is_passed_through_without_an_encoder(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    camera_stream.deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert len(body) % 188 == 0
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_a_video_camera_whose_key_frame_is_gone_is_refused(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream
+):
+    calls = 0
+
+    async def no_image(_timeout):
+        nonlocal calls
+        calls += 1
+
+    camera_stream.async_wait_for_frame = no_image
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(await stream_server.async_url(DEVICE_ID)) as response,
+    ):
+        assert response.status == 503
+    assert calls == 1
+
+
+AUDIO_PID = 0x0101
+
+
+def _pids(body: bytes) -> list[int]:
+    assert len(body) % 188 == 0
+    return [
+        ((body[index + 1] & 0x1F) << 8) | body[index + 2]
+        for index in range(0, len(body), 188)
+    ]
+
+
+def _h264_with_audio() -> list:
+    return [
+        video_frame(0, codec="h264", keyframe=True),
+        video_frame(1, codec="h264"),
+        audio_frame(0),
+        audio_frame(1),
+        video_frame(2, codec="h264"),
+        audio_frame(2),
+        video_frame(3, codec="h264"),
+    ]
+
+
+async def test_a_camera_with_a_microphone_is_served_with_an_audio_track(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    deliver_media(camera_stream, *_h264_with_audio())
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    pids = _pids(body)
+    assert AUDIO_PID in pids
+    assert b"aac" in body
+    for index in range(4):
+        assert f"frame-{index}-".encode() in body
+    # The stream opens with the tables and the key frame, and the audio is
+    # interleaved with the video rather than left to the end.
+    assert pids[:2] == [0x0000, 0x1000]
+    assert body.index(b"frame-0-") < body.index(b"aac") < body.index(b"frame-3-")
+    assert not Path(str(fake_encoder) + ".pid").exists(), "the video is not encoded"
+
+    pid = int(Path(str(fake_encoder) + ".audio.pid").read_text())
+    async with asyncio.timeout(10):
+        while _is_alive(pid):
+            await asyncio.sleep(0.1)
+
+
+async def test_an_h265_camera_with_a_microphone_is_passed_through_with_its_audio(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    deliver_media(
+        camera_stream,
+        video_frame(0, keyframe=True),
+        audio_frame(0),
+        audio_frame(1),
+        video_frame(1),
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert body[0] == 0x47
+    assert b"frame-0-" in body
+    assert Path(str(fake_encoder) + ".audio.pid").exists()
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_audio_can_be_turned_off(
+    hass,
+    mock_api_client,
+    streams,
+    enable_custom_integrations,
+    socket_enabled,
+    fake_encoder,
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=copy.deepcopy(ENTRY_DATA),
+        options={CONF_INCLUDE_AUDIO: False},
+        unique_id="user_example_com",
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    deliver_media(streams[DEVICE_ID], *_h264_with_audio())
+    body = await _read_all(await entry.runtime_data.stream_server.async_url(DEVICE_ID))
+    assert AUDIO_PID not in _pids(body)
+    assert b"frame-3-" in body
+    assert not Path(str(fake_encoder) + ".audio.pid").exists()
+
+
+async def test_a_camera_that_sends_no_audio_is_served_video_only(
+    hass,
+    setup_integration,
+    stream_server,
+    socket_enabled,
+    camera_stream,
+    fake_encoder,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "custom_components.momcozy_baby_monitor.stream_server._AUDIO_WAIT_SECONDS", 0.1
+    )
+    deliver_media(
+        camera_stream,
+        video_frame(0, codec="h264", keyframe=True),
+        video_frame(1, codec="h264"),
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert AUDIO_PID not in _pids(body)
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".audio.pid").exists()
+
+
+async def test_audio_in_an_encoding_that_cannot_be_encoded_is_left_out(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    deliver_media(
+        camera_stream,
+        video_frame(0, codec="h264", keyframe=True),
+        audio_frame(0, codec="opus"),
+        video_frame(1, codec="h264"),
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert AUDIO_PID not in _pids(body)
+    assert not Path(str(fake_encoder) + ".audio.pid").exists()
+
+
+async def test_an_encoder_that_is_too_slow_does_not_hold_the_video_back(
+    hass,
+    setup_integration,
+    stream_server,
+    socket_enabled,
+    camera_stream,
+    fake_encoder,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "custom_components.momcozy_baby_monitor.stream_server._AUDIO_START_SECONDS", 0
+    )
+    deliver_media(
+        camera_stream,
+        video_frame(0, codec="h264", keyframe=True),
+        video_frame(1, codec="h264"),
+        audio_frame(0),
+        video_frame(2, codec="h264"),
+        interval_seconds=0,
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert AUDIO_PID not in _pids(body)
+    assert b"frame-2-" in body

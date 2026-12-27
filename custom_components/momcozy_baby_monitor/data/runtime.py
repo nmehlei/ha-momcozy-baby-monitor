@@ -11,6 +11,7 @@ if TYPE_CHECKING:
 
     from ..api import MomcozyBabyMonitorApiClient
     from ..coordinator import MomcozyBabyMonitorDataUpdateCoordinator
+    from ..still_decoder import MomcozyBabyMonitorStillDecoder
     from ..stream_server import MomcozyBabyMonitorStreamServer
 
 
@@ -28,5 +29,6 @@ class MomcozyBabyMonitorData:
     client: MomcozyBabyMonitorApiClient
     coordinator: MomcozyBabyMonitorDataUpdateCoordinator
     integration: Integration
+    still_decoder: MomcozyBabyMonitorStillDecoder
     stream_server: MomcozyBabyMonitorStreamServer
     streams: dict[str, CameraStream] = field(default_factory=dict)

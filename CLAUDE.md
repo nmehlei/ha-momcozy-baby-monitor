@@ -111,6 +111,25 @@ stretches it. Snapshots never show the fault â€” an `<img>` ignores the field â€
 so this only ever surfaces once the stream plays, which is what makes it easy
 to reintroduce.
 
+### Cameras that send H.264 or H.265 skip all of that
+
+Some cameras (a BM04 at 1080p sends H.265) deliver RTP video instead of JPEG.
+The SDK hands those over as whole access units with the camera's capture times
+(`async_video_frames`, `last_keyframe`), and `last_frame` stays `None`.
+
+- `mpegts_muxer.py` wraps the frames in MPEG-TS in-process. A raw elementary
+  stream on a pipe has no timestamps, so muxing here is what keeps the camera's
+  clock; it also costs nothing.
+- H.264 and H.265 are both served as muxed; nothing is transcoded. A browser
+  without an H.265 decoder shows no picture for an H.265 camera, and Home
+  Assistant gives no explanation when that happens.
+- A consumer always starts on a key frame, and the tables are repeated before
+  every key frame.
+- `still_decoder.py` decodes the latest key frame to a JPEG for snapshots,
+  cached per key frame; the MJPEG endpoint shows one still per key frame.
+- Motion detection reads JPEG frames only, so it reports nothing for these
+  cameras.
+
 Nothing binds a port or spawns an encoder until `stream_source` is called, and
 one encoder runs per consumer rather than one shared by all: at this
 resolution and frame rate an encoder is cheap, and a late joiner gets a clean
