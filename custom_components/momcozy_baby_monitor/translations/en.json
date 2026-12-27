@@ -56,12 +56,14 @@
         "data": {
           "keep_connected": "Keep connected",
           "wake_on_snapshot": "Wake for snapshots",
+          "include_audio": "Include audio",
           "motion_sensitivity": "Motion sensitivity",
           "scan_interval": "Scan interval"
         },
         "data_description": {
           "keep_connected": "Hold the camera session open so video and snapshots are ready instantly. The BM04 serves one client at a time, so while this is on the Momcozy app cannot connect. Turn it off to share the camera: the session then starts on demand and is released a minute after the last viewer leaves.",
           "wake_on_snapshot": "Allow snapshot and thumbnail requests to connect to a cold camera. Leave this off to prevent Home Assistant dashboards from taking the camera session away from the Momcozy app.",
+          "include_audio": "Carry the sound from the camera's microphone in the live stream. The camera sends G.711 audio, which is encoded as AAC while somebody is watching. Turn this off for a video-only stream. Cameras that send JPEG images have no audio.",
           "motion_sensitivity": "How much a frame has to differ from the one before it to count as motion, as a multiple of the difference this camera shows when nothing is happening. Lower catches more and reports more false alarms.",
           "scan_interval": "How often the account is polled for camera names, availability and rotated local keys. It does not affect the video, which is pushed."
         }
@@ -90,6 +92,163 @@
     "binary_sensor": {
       "motion": {
         "name": "Motion"
+      }
+    },
+    "sensor": {
+      "last_event": {
+        "name": "Last event"
+      },
+      "last_event_type": {
+        "name": "Last event type",
+        "state": {
+          "motion": "Motion",
+          "sound": "Sound",
+          "cry": "Crying",
+          "other": "Other"
+        }
+      },
+      "sd_status": {
+        "name": "SD card",
+        "state": {
+          "normal": "Normal",
+          "abnormal": "Faulty",
+          "insufficient_space": "Full",
+          "formatting": "Formatting",
+          "no_card": "No card"
+        }
+      },
+      "sd_free": {
+        "name": "SD card free space"
+      },
+      "sd_used": {
+        "name": "SD card used space"
+      },
+      "sd_total": {
+        "name": "SD card capacity"
+      },
+      "firmware_version": {
+        "name": "Firmware version"
+      }
+    },
+    "switch": {
+      "motion_detection": {
+        "name": "Motion detection"
+      },
+      "sound_detection": {
+        "name": "Sound detection"
+      },
+      "cry_detection": {
+        "name": "Cry detection"
+      },
+      "danger_zone": {
+        "name": "Danger zone"
+      },
+      "motion_area": {
+        "name": "Motion detection area"
+      },
+      "temperature_alert": {
+        "name": "Temperature alert"
+      },
+      "privacy_mode": {
+        "name": "Privacy mode"
+      },
+      "status_indicator": {
+        "name": "Status indicator"
+      },
+      "flip": {
+        "name": "Flip image"
+      },
+      "time_watermark": {
+        "name": "Time watermark"
+      },
+      "sd_recording": {
+        "name": "SD card recording"
+      },
+      "record_without_audio": {
+        "name": "Record without audio"
+      },
+      "lullaby": {
+        "name": "Lullaby"
+      }
+    },
+    "select": {
+      "motion_detection_sensitivity": {
+        "name": "Motion detection sensitivity",
+        "state": {
+          "level_1": "Level 1",
+          "level_2": "Level 2",
+          "level_3": "Level 3",
+          "level_4": "Level 4",
+          "level_5": "Level 5"
+        }
+      },
+      "sound_detection_sensitivity": {
+        "name": "Sound detection sensitivity",
+        "state": {
+          "level_1": "Level 1",
+          "level_2": "Level 2",
+          "level_3": "Level 3",
+          "level_4": "Level 4",
+          "level_5": "Level 5"
+        }
+      },
+      "danger_zone_sensitivity": {
+        "name": "Danger zone sensitivity",
+        "state": {
+          "level_1": "Level 1",
+          "level_2": "Level 2",
+          "level_3": "Level 3",
+          "level_4": "Level 4",
+          "level_5": "Level 5"
+        }
+      },
+      "night_vision": {
+        "name": "Night vision",
+        "state": {
+          "auto": "Automatic",
+          "off": "Off",
+          "on": "On"
+        }
+      },
+      "recording_mode": {
+        "name": "Recording mode",
+        "state": {
+          "event": "On detection",
+          "continuous": "Continuous"
+        }
+      },
+      "lullaby_track": {
+        "name": "Lullaby track",
+        "state": {
+          "track_1": "Track 1",
+          "track_2": "Track 2",
+          "track_3": "Track 3",
+          "track_4": "Track 4",
+          "track_5": "Track 5",
+          "track_6": "Track 6",
+          "track_7": "Track 7",
+          "track_8": "Track 8"
+        }
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Speaker volume"
+      },
+      "lullaby_volume": {
+        "name": "Lullaby volume"
+      },
+      "brightness": {
+        "name": "Brightness"
+      },
+      "contrast": {
+        "name": "Contrast"
+      },
+      "temperature_alert_max": {
+        "name": "Temperature alert upper limit"
+      },
+      "temperature_alert_min": {
+        "name": "Temperature alert lower limit"
       }
     }
   },

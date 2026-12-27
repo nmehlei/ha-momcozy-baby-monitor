@@ -15,6 +15,115 @@
           "on": "mdi:motion-sensor"
         }
       }
+    },
+    "sensor": {
+      "last_event": {
+        "default": "mdi:bell-ring-outline"
+      },
+      "last_event_type": {
+        "default": "mdi:bell-badge-outline",
+        "state": {
+          "motion": "mdi:motion-sensor",
+          "sound": "mdi:volume-high",
+          "cry": "mdi:baby-face-outline"
+        }
+      },
+      "sd_status": {
+        "default": "mdi:micro-sd"
+      },
+      "sd_free": {
+        "default": "mdi:micro-sd"
+      },
+      "sd_used": {
+        "default": "mdi:micro-sd"
+      },
+      "sd_total": {
+        "default": "mdi:micro-sd"
+      },
+      "firmware_version": {
+        "default": "mdi:chip"
+      }
+    },
+    "switch": {
+      "motion_detection": {
+        "default": "mdi:motion-sensor"
+      },
+      "sound_detection": {
+        "default": "mdi:ear-hearing"
+      },
+      "cry_detection": {
+        "default": "mdi:baby-face-outline"
+      },
+      "danger_zone": {
+        "default": "mdi:shield-alert-outline"
+      },
+      "motion_area": {
+        "default": "mdi:select-drag"
+      },
+      "temperature_alert": {
+        "default": "mdi:thermometer-alert"
+      },
+      "privacy_mode": {
+        "default": "mdi:eye-off-outline"
+      },
+      "status_indicator": {
+        "default": "mdi:led-on"
+      },
+      "flip": {
+        "default": "mdi:flip-vertical"
+      },
+      "time_watermark": {
+        "default": "mdi:clock-outline"
+      },
+      "sd_recording": {
+        "default": "mdi:record-rec"
+      },
+      "record_without_audio": {
+        "default": "mdi:microphone-off"
+      },
+      "lullaby": {
+        "default": "mdi:music-note"
+      }
+    },
+    "select": {
+      "motion_detection_sensitivity": {
+        "default": "mdi:motion-sensor"
+      },
+      "sound_detection_sensitivity": {
+        "default": "mdi:ear-hearing"
+      },
+      "danger_zone_sensitivity": {
+        "default": "mdi:shield-alert-outline"
+      },
+      "night_vision": {
+        "default": "mdi:weather-night"
+      },
+      "recording_mode": {
+        "default": "mdi:record-rec"
+      },
+      "lullaby_track": {
+        "default": "mdi:playlist-music"
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "default": "mdi:volume-high"
+      },
+      "lullaby_volume": {
+        "default": "mdi:volume-medium"
+      },
+      "brightness": {
+        "default": "mdi:brightness-6"
+      },
+      "contrast": {
+        "default": "mdi:contrast-box"
+      },
+      "temperature_alert_max": {
+        "default": "mdi:thermometer-chevron-up"
+      },
+      "temperature_alert_min": {
+        "default": "mdi:thermometer-chevron-down"
+      }
     }
   }
 }

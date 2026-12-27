@@ -56,12 +56,14 @@
         "data": {
           "keep_connected": "Manter conectado",
           "wake_on_snapshot": "Conectar para capturas",
+          "include_audio": "Incluir áudio",
           "motion_sensitivity": "Sensibilidade de movimento",
           "scan_interval": "Intervalo de atualização"
         },
         "data_description": {
           "keep_connected": "Mantém a sessão da câmera aberta para que o vídeo e as fotos estejam prontos na hora. O BM04 atende um cliente por vez, então, enquanto isto estiver ligado, o app da Momcozy não consegue se conectar. Desligue para compartilhar a câmera: a sessão passa a subir sob demanda e é liberada um minuto depois que o último espectador sai.",
           "wake_on_snapshot": "Permite que solicitações de captura e miniatura conectem uma câmera inativa. Deixe desativado para impedir que painéis do Home Assistant ocupem a sessão usada pelo aplicativo Momcozy.",
+          "include_audio": "Leva o som do microfone da câmera na transmissão ao vivo. A câmera envia áudio G.711, que é convertido para AAC enquanto alguém está assistindo. Desative para uma transmissão somente de vídeo. Câmeras que enviam imagens JPEG não têm áudio.",
           "motion_sensitivity": "O quanto um quadro precisa diferir do anterior para contar como movimento, como um múltiplo da diferença que esta câmera apresenta quando nada acontece. Valores menores detectam mais e geram mais alarmes falsos.",
           "scan_interval": "Com que frequência a conta é consultada em busca de nomes, disponibilidade e chaves locais rotacionadas das câmeras. Não afeta o vídeo, que é enviado pela própria câmera."
         }
@@ -90,6 +92,163 @@
     "binary_sensor": {
       "motion": {
         "name": "Movimento"
+      }
+    },
+    "sensor": {
+      "last_event": {
+        "name": "Último evento"
+      },
+      "last_event_type": {
+        "name": "Tipo do último evento",
+        "state": {
+          "motion": "Movimento",
+          "sound": "Som",
+          "cry": "Choro",
+          "other": "Outro"
+        }
+      },
+      "sd_status": {
+        "name": "Cartão SD",
+        "state": {
+          "normal": "Normal",
+          "abnormal": "Com defeito",
+          "insufficient_space": "Cheio",
+          "formatting": "Formatando",
+          "no_card": "Sem cartão"
+        }
+      },
+      "sd_free": {
+        "name": "Espaço livre no cartão SD"
+      },
+      "sd_used": {
+        "name": "Espaço usado no cartão SD"
+      },
+      "sd_total": {
+        "name": "Capacidade do cartão SD"
+      },
+      "firmware_version": {
+        "name": "Versão do firmware"
+      }
+    },
+    "switch": {
+      "motion_detection": {
+        "name": "Detecção de movimento"
+      },
+      "sound_detection": {
+        "name": "Detecção de som"
+      },
+      "cry_detection": {
+        "name": "Detecção de choro"
+      },
+      "danger_zone": {
+        "name": "Zona de perigo"
+      },
+      "motion_area": {
+        "name": "Área de detecção de movimento"
+      },
+      "temperature_alert": {
+        "name": "Alerta de temperatura"
+      },
+      "privacy_mode": {
+        "name": "Modo de privacidade"
+      },
+      "status_indicator": {
+        "name": "Indicador de status"
+      },
+      "flip": {
+        "name": "Inverter imagem"
+      },
+      "time_watermark": {
+        "name": "Marca d'água de horário"
+      },
+      "sd_recording": {
+        "name": "Gravação no cartão SD"
+      },
+      "record_without_audio": {
+        "name": "Gravar sem áudio"
+      },
+      "lullaby": {
+        "name": "Canção de ninar"
+      }
+    },
+    "select": {
+      "motion_detection_sensitivity": {
+        "name": "Sensibilidade da detecção de movimento",
+        "state": {
+          "level_1": "Nível 1",
+          "level_2": "Nível 2",
+          "level_3": "Nível 3",
+          "level_4": "Nível 4",
+          "level_5": "Nível 5"
+        }
+      },
+      "sound_detection_sensitivity": {
+        "name": "Sensibilidade da detecção de som",
+        "state": {
+          "level_1": "Nível 1",
+          "level_2": "Nível 2",
+          "level_3": "Nível 3",
+          "level_4": "Nível 4",
+          "level_5": "Nível 5"
+        }
+      },
+      "danger_zone_sensitivity": {
+        "name": "Sensibilidade da zona de perigo",
+        "state": {
+          "level_1": "Nível 1",
+          "level_2": "Nível 2",
+          "level_3": "Nível 3",
+          "level_4": "Nível 4",
+          "level_5": "Nível 5"
+        }
+      },
+      "night_vision": {
+        "name": "Visão noturna",
+        "state": {
+          "auto": "Automática",
+          "off": "Desligada",
+          "on": "Ligada"
+        }
+      },
+      "recording_mode": {
+        "name": "Modo de gravação",
+        "state": {
+          "event": "Ao detectar",
+          "continuous": "Contínua"
+        }
+      },
+      "lullaby_track": {
+        "name": "Faixa da canção de ninar",
+        "state": {
+          "track_1": "Faixa 1",
+          "track_2": "Faixa 2",
+          "track_3": "Faixa 3",
+          "track_4": "Faixa 4",
+          "track_5": "Faixa 5",
+          "track_6": "Faixa 6",
+          "track_7": "Faixa 7",
+          "track_8": "Faixa 8"
+        }
+      }
+    },
+    "number": {
+      "speaker_volume": {
+        "name": "Volume do alto-falante"
+      },
+      "lullaby_volume": {
+        "name": "Volume da canção de ninar"
+      },
+      "brightness": {
+        "name": "Brilho"
+      },
+      "contrast": {
+        "name": "Contraste"
+      },
+      "temperature_alert_max": {
+        "name": "Limite superior do alerta de temperatura"
+      },
+      "temperature_alert_min": {
+        "name": "Limite inferior do alerta de temperatura"
       }
     }
   },

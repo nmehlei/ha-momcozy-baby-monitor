@@ -11,6 +11,7 @@ from .config_data import MomcozyBabyMonitorConfigData
 from .credentials import MomcozyBabyMonitorCredentials
 from .diagnostics_entry import MomcozyBabyMonitorDiagnosticsEntry
 from .diagnostics_payload import MomcozyBabyMonitorDiagnosticsPayload
+from .last_event import MomcozyBabyMonitorLastEvent
 from .options_data import MomcozyBabyMonitorOptionsData
 from .runtime import MomcozyBabyMonitorData
 from .stream_diagnostics import MomcozyBabyMonitorStreamDiagnostics
@@ -39,6 +40,7 @@ __all__ = [
     "MomcozyBabyMonitorData",
     "MomcozyBabyMonitorDiagnosticsEntry",
     "MomcozyBabyMonitorDiagnosticsPayload",
+    "MomcozyBabyMonitorLastEvent",
     "MomcozyBabyMonitorOptionsData",
     "MomcozyBabyMonitorPayload",
     "MomcozyBabyMonitorStreamDiagnostics",

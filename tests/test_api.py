@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import base64
+import dataclasses
+import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -105,8 +108,74 @@ async def test_discovery_returns_the_persisted_shape(sdk):
 async def test_camera_states_keep_only_the_configured_devices(sdk):
     states = await _client().async_camera_states(frozenset({"cam-1"}))
     assert states == {
-        "cam-1": {"name": "Feeder", "online": True, "local_key": "0123456789abcdef"}
+        "cam-1": {
+            "name": "Feeder",
+            "online": True,
+            "local_key": "0123456789abcdef",
+            "firmware_version": None,
+            "data_points": {},
+            "last_event": None,
+        }
     }
+
+
+async def test_camera_states_carry_what_the_camera_reports(sdk):
+    event = base64.b64encode(
+        json.dumps(
+            {
+                "cmd": "ipc_motion",
+                "files": [["/some-bucket-path/detect/1700000000.jpeg", "a-file-key"]],
+            }
+        ).encode()
+    ).decode()
+    sdk.async_list_devices.return_value = [
+        dataclasses.replace(
+            CAMERA,
+            firmware_version="1.2.3",
+            data_points={
+                "109": "1000|250|750",
+                "110": 1,
+                "142": 215,
+                "143": 0,
+                "185": event,
+                "231": "something else entirely",
+            },
+        )
+    ]
+    state = (await _client().async_camera_states(frozenset({"cam-1"})))["cam-1"]
+    assert state["firmware_version"] == "1.2.3"
+    # Only what the entities read is kept; the stored picture's path and key
+    # in particular go no further.
+    assert state["data_points"] == {"109": "1000|250|750", "110": 1, "142": 215}
+    assert state["last_event"] == {"type": "motion", "timestamp": 1_700_000_000}
+    assert "a-file-key" not in str(state)
+
+
+async def test_a_setting_is_changed_through_the_sdk(sdk):
+    sdk.async_set_data_points = AsyncMock(return_value=None)
+    await _client().async_set_data_point("cam-1", "104", value=False)
+    sdk.async_set_data_points.assert_awaited_once_with("cam-1", {"104": False})
+
+
+async def test_a_refused_setting_surfaces_as_an_integration_error(sdk):
+    sdk.async_set_data_points = AsyncMock(side_effect=TuyaIpcP2pError("refused"))
+    with pytest.raises(MomcozyBabyMonitorApiClientError):
+        await _client().async_set_data_point("cam-1", "104", value=False)
+
+
+async def test_an_sdk_that_reports_no_data_points_still_works(sdk):
+    device = MagicMock(spec=["device_id", "name", "online", "local_key"])
+    device.device_id, device.name, device.online, device.local_key = (
+        "cam-1",
+        "Feeder",
+        True,
+        "0123456789abcdef",
+    )
+    sdk.async_list_devices.return_value = [device]
+    state = (await _client().async_camera_states(frozenset({"cam-1"})))["cam-1"]
+    assert state["firmware_version"] is None
+    assert state["data_points"] == {}
+    assert state["last_event"] is None
 
 
 async def test_camera_states_carry_the_online_flag(sdk):

@@ -103,6 +103,29 @@ class MomcozyBabyMonitorDataUpdateCoordinator(
                 LOGGER.debug("Waking the recovered stream for %s", device_id)
                 await stream.async_retry_now()
 
+    def async_apply_data_point(
+        self, device_id: str, number: str, *, value: bool | int | str
+    ) -> None:
+        """
+        Record a setting that was just changed, without waiting for a poll.
+
+        The cloud accepted the change, so the entities show it at once; the
+        next poll replaces it with whatever the camera actually reports.
+        """
+        data: MomcozyBabyMonitorPayload | None = self.data
+        if data is None or device_id not in data:
+            return
+        state = data[device_id]
+        self.async_set_updated_data(
+            {
+                **data,
+                device_id: {
+                    **state,
+                    "data_points": {**state.get("data_points", {}), number: value},
+                },
+            }
+        )
+
     def _handle_failure(
         self, exception: MomcozyBabyMonitorApiClientError
     ) -> MomcozyBabyMonitorPayload:

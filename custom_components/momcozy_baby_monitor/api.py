@@ -11,6 +11,7 @@ from tuya_ipc_p2p_sdk import (
     TuyaIpcP2pError,
 )
 
+from .data_points import DP_LAST_EVENT, last_event, state_data_points
 from .exceptions import (
     MomcozyBabyMonitorApiClientAuthenticationError,
     MomcozyBabyMonitorApiClientCommunicationError,
@@ -93,10 +94,25 @@ class MomcozyBabyMonitorApiClient:
                 "name": device.name,
                 "online": device.online,
                 "local_key": device.local_key,
+                "firmware_version": getattr(device, "firmware_version", None),
+                "data_points": state_data_points(
+                    getattr(device, "data_points", None) or {}
+                ),
+                "last_event": last_event(
+                    (getattr(device, "data_points", None) or {}).get(DP_LAST_EVENT)
+                ),
             }
             for device in devices
             if device.device_id in device_ids
         }
+
+    async def async_set_data_point(
+        self, device_id: str, number: str, *, value: bool | int | str
+    ) -> None:
+        """Change one setting of a camera, through the cloud."""
+        await self._async_guarded(
+            self._client.async_set_data_points(device_id, {number: value})
+        )
 
     def create_stream(
         self, device_id: str, local_key: str, motion_sensitivity: float

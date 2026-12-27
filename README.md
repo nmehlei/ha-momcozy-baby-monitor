@@ -27,8 +27,26 @@
 |---|---|---|
 | 📹 | **Camera** | Live video plus a cached snapshot for dashboards |
 | 🏃 | **Motion** | Estimates motion from frames the integration already receives |
+| 🌡️ | **Temperature** | The room temperature the camera measures |
+| 🔔 | **Last event** and **Last event type** | When the camera last detected motion, sound or crying, and which |
+| 💾 | **SD card**, free and used space | Whether the card is healthy and how full it is |
+| 🧩 | **Firmware version** | The firmware the camera runs |
+| 🎚️ | **Settings** (switches, selects and numbers) | Detection switches and sensitivities, privacy mode, night vision, recording, temperature alert and its limits, picture, speaker and lullaby settings |
 | 🔄 | **Retry connection** | Starts a fresh attempt after power or network recovery |
 | ↩️ | **Release session** | Immediately gives the single video session back to the Momcozy app |
+
+The temperature, event, SD card and firmware sensors are read from the account's
+device list, which is polled anyway: they update once per scan interval, need
+no camera session and do not take the camera away from the Momcozy app. A
+camera only gets the sensors it reports data for.
+
+The settings are the ones the Momcozy app offers, changed the way the app
+changes them: by a request to the account service, which passes it on to the
+camera. That needs no camera session and also works for an account the camera
+is only shared with. Each setting shows what the last poll reported, and a
+change made in the app appears after the next one. Moving the camera (pan,
+tilt, patrol), formatting the SD card and restarting the camera are
+deliberately not offered.
 
 The integration discovers compatible cameras automatically and groups each
 BM04 into one clean Home Assistant device.
@@ -103,6 +121,27 @@ handles Tuya gateway login, MQTT signalling, and encrypted relay transport,
 then gives JPEG frames to this integration. Home Assistant previews use those
 frames directly; consumers that require H.264 receive a loopback MPEG-TS
 stream encoded by Home Assistant's ffmpeg installation.
+
+A camera that sends H.264 or H.265 instead (for example a BM04 at 1920x1080,
+which sends H.265) has its own stream wrapped in MPEG-TS and passed through
+untouched, at no CPU cost. Nothing is converted, so an H.265 picture shows only
+where the viewer can decode H.265. Safari, the Home Assistant apps for iPhone,
+iPad and Android, and Chrome or Edge on a Mac play it. Chrome, Edge and Firefox
+on Windows, Linux and ChromeOS play it only where the device has a hardware
+H.265 decoder (Edge and Firefox on Windows also need Microsoft's HEVC Video
+Extensions), and show no picture without one. Firefox and Edge take no H.265
+over WebRTC. For these cameras, snapshots are decoded from the most recent key
+frame, the MJPEG preview advances once per key frame, and the motion sensor is
+not available.
+
+H.264 and H.265 cameras also send what their microphone hears, as G.711. It is
+encoded as AAC while somebody is watching and carried as a second track of the
+same stream, kept in step with the picture by the capture times the camera
+stamps on both. Sound therefore plays wherever Home Assistant plays the
+camera's stream with audio. Turn **Include audio** off in the options for a
+video-only stream — with it on, anyone who can open the camera in Home
+Assistant can also listen to the room. Audio is one-way: talking back through
+the camera's speaker is not supported.
 
 Video is therefore **cloud coordinated and not fully local**. Home Assistant
 stores the Momcozy password in config-entry storage so it can reconnect after
