@@ -10,8 +10,11 @@ from typing import TYPE_CHECKING
 from aiohttp import web
 
 from .const import LOGGER
+from .mpegts_muxer import MomcozyBabyMonitorMpegTsMuxer
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Callable
+
     from homeassistant.core import HomeAssistant
     from tuya_ipc_p2p_sdk import CameraStream
 
@@ -115,9 +118,33 @@ class MomcozyBabyMonitorStreamServer:
         self._streams = streams
         self._ffmpeg_binary = ffmpeg_binary
         self._token = secrets.token_urlsafe(16)
+        self._consumer_listeners: dict[str, Callable[[], None]] = {}
         self._runner: web.AppRunner | None = None
         self._port: int | None = None
         self._lock = asyncio.Lock()
+
+    def add_consumer_listener(
+        self, device_id: str, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """
+        Call ``listener`` whenever a consumer of one camera connects or leaves.
+
+        A consumer brings a stopped session up, and whoever releases idle
+        sessions has to hear about it. Returns what removes the listener.
+        """
+        self._consumer_listeners[device_id] = listener
+
+        def remove() -> None:
+            if self._consumer_listeners.get(device_id) is listener:
+                del self._consumer_listeners[device_id]
+
+        return remove
+
+    def _notify_consumer(self, device_id: str) -> None:
+        """Tell the camera's listener that a consumer came or went."""
+        listener = self._consumer_listeners.get(device_id)
+        if listener is not None:
+            listener()
 
     async def async_url(self, device_id: str) -> str | None:
         """
@@ -161,14 +188,27 @@ class MomcozyBabyMonitorStreamServer:
         """Encode one camera for as long as the consumer keeps reading."""
         if request.match_info["token"] != self._token:
             raise web.HTTPNotFound
-        stream = self._streams.get(request.match_info["device_id"])
+        device_id = request.match_info["device_id"]
+        stream = self._streams.get(device_id)
         if stream is None:
             raise web.HTTPNotFound
 
+        self._notify_consumer(device_id)
+        try:
+            return await self._async_serve_stream(request, stream)
+        finally:
+            self._notify_consumer(device_id)
+
+    async def _async_serve_stream(
+        self, request: web.Request, stream: CameraStream
+    ) -> web.StreamResponse:
+        """Bring the session up if need be and serve what the camera sends."""
         if not stream.running:
             await stream.async_start()
         if await stream.async_wait_for_frame(_WARMUP_SECONDS) is None:
-            raise web.HTTPServiceUnavailable
+            if stream.last_keyframe is None:
+                raise web.HTTPServiceUnavailable
+            return await _async_serve_video(request, stream)
 
         process = await asyncio.create_subprocess_exec(
             self._ffmpeg_binary,
@@ -191,6 +231,38 @@ class MomcozyBabyMonitorStreamServer:
                 await feeder
             await _async_terminate(process)
         return response
+
+
+async def _async_serve_video(
+    request: web.Request, stream: CameraStream
+) -> web.StreamResponse:
+    """
+    Pass an H.264 or H.265 camera's stream through, wrapped in MPEG-TS.
+
+    Nothing is transcoded, so whether the picture shows is up to the viewer's
+    decoder, which for H.265 not every browser has. The response ends with the
+    session: the next one is a new stream, and a consumer that reconnects gets
+    it from its first key frame.
+    """
+    response = web.StreamResponse(
+        headers={"Content-Type": "video/mp2t", "Cache-Control": "no-cache"}
+    )
+    await response.prepare(request)
+    with contextlib.suppress(
+        TimeoutError, ConnectionResetError, ConnectionError, BrokenPipeError
+    ):
+        async for packets in _async_feed_video(stream):
+            await response.write(packets)
+    return response
+
+
+async def _async_feed_video(stream: CameraStream) -> AsyncIterator[bytes]:
+    """Yield one camera's video stream as MPEG-TS, until its session ends."""
+    muxer: MomcozyBabyMonitorMpegTsMuxer | None = None
+    async for frame in stream.async_video_frames():
+        if muxer is None:
+            muxer = MomcozyBabyMonitorMpegTsMuxer(frame.codec)
+        yield muxer.mux(frame)
 
 
 async def _async_feed_encoder(

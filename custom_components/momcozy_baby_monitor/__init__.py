@@ -23,6 +23,7 @@ from .coordinator import MomcozyBabyMonitorDataUpdateCoordinator
 from .data import MomcozyBabyMonitorData
 from .issues import async_clear_camera_issues
 from .options_flow import DEFAULT_MOTION_SENSITIVITY
+from .still_decoder import MomcozyBabyMonitorStillDecoder
 from .stream_server import MomcozyBabyMonitorStreamServer
 
 if TYPE_CHECKING:
@@ -76,6 +77,7 @@ async def async_setup_entry(
         client=client,
         coordinator=coordinator,
         integration=async_get_loaded_integration(hass, entry.domain),
+        still_decoder=MomcozyBabyMonitorStillDecoder(get_ffmpeg_manager(hass).binary),
         stream_server=stream_server,
         streams=streams,
     )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from base64 import b64decode
+from dataclasses import dataclass
 
 DEVICE_ID = "eb32bf0cd7c898317cxwf9"
 LOCAL_KEY = "0123456789abcdef"
@@ -31,6 +32,31 @@ CAMERA_STATES = {
 }
 
 
+@dataclass(frozen=True)
+class FakeVideoFrame:
+    """Stands in for the SDK's video frame; the integration only reads it."""
+
+    codec: str
+    data: bytes
+    keyframe: bool
+    timestamp_ms: int
+    width: int = 1920
+    height: int = 1080
+    fps: int = 25
+
+
+def video_frame(
+    index: int, *, codec: str = "h265", keyframe: bool = False, size: int = 400
+) -> FakeVideoFrame:
+    """Build a frame whose payload is recognisable in whatever carries it."""
+    return FakeVideoFrame(
+        codec=codec,
+        data=b"\x00\x00\x00\x01" + f"frame-{index}-".encode() + bytes(size),
+        keyframe=keyframe,
+        timestamp_ms=1_700_000_000_000 + index * 40,
+    )
+
+
 class FakeCameraStream:
     """Stands in for the SDK's supervised stream, driven by the tests."""
 
@@ -43,6 +69,8 @@ class FakeCameraStream:
         self.motion_detected = False
         self.needs_power_cycle = False
         self.last_frame: bytes | None = None
+        self.last_keyframe: FakeVideoFrame | None = None
+        self.video_frames: list[FakeVideoFrame] = []
         self.viewer_count = 0
         self.start_calls = 0
         self.stop_calls = 0
@@ -62,6 +90,27 @@ class FakeCameraStream:
         self.last_frame = frame
         self.streaming = True
         self.notify()
+
+    def deliver_video(self, *frames: FakeVideoFrame) -> None:
+        """Queue video frames for the next consumer, the way a session would."""
+        self.video_frames.extend(frames)
+        keyframes = [frame for frame in self.video_frames if frame.keyframe]
+        self.last_keyframe = keyframes[-1] if keyframes else None
+        self.streaming = True
+        self.notify()
+
+    @property
+    def video_codec(self) -> str | None:
+        return self.last_keyframe.codec if self.last_keyframe is not None else None
+
+    async def async_video_frames(self):
+        for frame in self.video_frames:
+            self.viewer_count = 1
+            if frame.keyframe:
+                self.last_keyframe = frame
+            yield frame
+        self.viewer_count = 0
+        await asyncio.sleep(0)
 
     async def async_start(self) -> None:
         self.running = True

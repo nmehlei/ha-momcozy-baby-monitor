@@ -18,15 +18,17 @@ from .const import (
     IDLE_SHUTDOWN_SECONDS,
     LOGGER,
     MJPEG_BOUNDARY,
+    MJPEG_WARMUP_SECONDS,
     SNAPSHOT_WARMUP_SECONDS,
 )
 from .entity import MomcozyBabyMonitorEntity
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncIterator, Callable
 
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
+    from tuya_ipc_p2p_sdk import CameraStream
 
     from .coordinator import MomcozyBabyMonitorDataUpdateCoordinator
     from .data import MomcozyBabyMonitorCameraConfig, MomcozyBabyMonitorConfigEntry
@@ -62,6 +64,10 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
     stream source, because every ffmpeg-based consumer — the HomeKit bridges
     above all — is a separate process that can only be handed a URL, and
     refuses a camera that offers none.
+
+    A camera that sends H.264 or H.265 instead has that stream passed through
+    as its stream source; snapshots are cut from its key frames, and the MJPEG
+    endpoint shows one picture per key frame.
     """
 
     _attr_name = None
@@ -117,12 +123,12 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         """
         Return the loopback URL an ffmpeg consumer can open.
 
-        The session is brought up here rather than when the consumer connects,
-        so a cold start overlaps with whatever the caller does next instead of
-        stalling its first read.
+        Asking for the URL does not bring the session up. Home Assistant asks
+        for it without anybody watching, when it starts and whenever it works
+        out how a camera can be shown, and a session brought up for that takes
+        the camera away from the vendor app for nothing. The session comes up
+        when a consumer opens the URL.
         """
-        await self._async_ensure_streaming()
-        self._schedule_idle_shutdown()
         return await self.coordinator.config_entry.runtime_data.stream_server.async_url(
             self._device_id
         )
@@ -141,11 +147,46 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         stream = self.camera_stream
         if stream.last_frame is not None:
             return stream.last_frame
+        if stream.last_keyframe is not None:
+            return await self._async_still(stream)
         if not stream.running and not self.wake_on_snapshot:
             return None
         await self._async_ensure_streaming()
         self._schedule_idle_shutdown()
-        return await stream.async_wait_for_frame(SNAPSHOT_WARMUP_SECONDS)
+        frame = await stream.async_wait_for_frame(SNAPSHOT_WARMUP_SECONDS)
+        if frame is not None:
+            return frame
+        return await self._async_still(stream)
+
+    async def _async_still(self, stream: CameraStream) -> bytes | None:
+        """Return a JPEG of the most recent key frame of a video stream."""
+        keyframe = stream.last_keyframe
+        if keyframe is None:
+            return None
+        decoder = self.coordinator.config_entry.runtime_data.still_decoder
+        return await decoder.async_decode(self._device_id, keyframe)
+
+    async def _async_stills(self, stream: CameraStream) -> AsyncIterator[bytes]:
+        """Yield a JPEG for every key frame of a video stream, until it ends."""
+        async for frame in stream.async_video_frames():
+            if not frame.keyframe:
+                continue
+            still = await self._async_still(stream)
+            if still is not None:
+                yield still
+
+    async def _async_mjpeg_frames(self) -> AsyncIterator[bytes]:
+        """Yield the images the MJPEG endpoint writes, whatever the camera sends."""
+        stream = self.camera_stream
+        if stream.last_frame is None:
+            await stream.async_wait_for_frame(MJPEG_WARMUP_SECONDS)
+        frames = (
+            self._async_stills(stream)
+            if stream.last_frame is None and stream.last_keyframe is not None
+            else stream.async_frames()
+        )
+        async for frame in frames:
+            yield frame
 
     async def handle_async_mjpeg_stream(
         self, request: web.Request
@@ -166,7 +207,7 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         )
         await response.prepare(request)
         try:
-            async for frame in self.camera_stream.async_frames():
+            async for frame in self._async_mjpeg_frames():
                 await response.write((_PART_HEADER % len(frame)).encode())
                 await response.write(frame)
                 await response.write(b"\r\n")
@@ -184,6 +225,11 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         self.async_on_remove(
             self.camera_stream.add_state_listener(self._on_stream_state)
         )
+        self.async_on_remove(
+            self.coordinator.config_entry.runtime_data.stream_server.add_consumer_listener(
+                self._device_id, self._on_stream_consumer
+            )
+        )
         if self.keep_connected:
             await self.camera_stream.async_start()
 
@@ -191,6 +237,15 @@ class MomcozyBabyMonitorCamera(MomcozyBabyMonitorEntity, Camera):
         """Drop any pending idle shutdown; the entry teardown stops the stream."""
         self._cancel_pending_idle_shutdown()
         await super().async_will_remove_from_hass()
+
+    def _on_stream_consumer(self) -> None:
+        """
+        Start the idle countdown over when a stream consumer comes or goes.
+
+        A consumer that opens the stream URL brings the session up by itself,
+        so this is what makes sure that session is released again.
+        """
+        self._schedule_idle_shutdown()
 
     def _on_stream_state(self) -> None:
         """Write the new state whenever the stream reports a change."""

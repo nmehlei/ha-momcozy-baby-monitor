@@ -38,4 +38,8 @@ IDLE_SHUTDOWN_SECONDS = 60
 # up behind it.
 SNAPSHOT_WARMUP_SECONDS = 5
 
+# How long the MJPEG endpoint waits for a cold session to show what kind of
+# stream the camera sends before it settles for the JPEG path.
+MJPEG_WARMUP_SECONDS = 30
+
 MJPEG_BOUNDARY = "tuyaipcp2pframe"
