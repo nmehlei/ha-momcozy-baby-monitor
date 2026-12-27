@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 from unittest.mock import AsyncMock
 
+import aiohttp
 import pytest
 from homeassistant.components.camera import async_get_image
 from homeassistant.exceptions import HomeAssistantError
@@ -14,7 +15,7 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from custom_components.momcozy_baby_monitor.const import DOMAIN, IDLE_SHUTDOWN_SECONDS
-from tests.doubles import DEVICE_ID, ENTRY_DATA, JPEG
+from tests.doubles import DEVICE_ID, ENTRY_DATA, JPEG, video_frame
 
 ENTITY_ID = "camera.feeder"
 
@@ -130,7 +131,44 @@ async def test_a_camera_the_account_reports_offline_is_unavailable(
     assert hass.states.get(ENTITY_ID).state == "unavailable"
 
 
-async def test_on_demand_starts_the_session_only_when_something_asks(
+async def _open_stream(hass, stream) -> None:
+    """Open the stream URL as a consumer would, read a little and leave."""
+    from homeassistant.components.camera import async_get_stream_source
+
+    stream.deliver(JPEG)
+    source = await async_get_stream_source(hass, ENTITY_ID)
+    async with aiohttp.ClientSession() as session, session.get(source) as response:
+        await response.content.readexactly(188)
+
+
+async def test_asking_for_the_stream_source_leaves_a_stopped_session_alone(
+    hass, mock_api_client, streams, enable_custom_integrations, socket_enabled
+):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data=copy.deepcopy(ENTRY_DATA),
+        options={"keep_connected": False},
+        unique_id="user_example_com",
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    stream = streams[DEVICE_ID]
+    from homeassistant.components.camera import async_get_stream_source
+
+    source = await async_get_stream_source(hass, ENTITY_ID)
+    assert source.startswith("http://127.0.0.1:")
+    assert stream.start_calls == 0
+
+    async_fire_time_changed(
+        hass, dt_util.utcnow() + dt_util.dt.timedelta(seconds=IDLE_SHUTDOWN_SECONDS + 1)
+    )
+    await hass.async_block_till_done()
+    assert stream.start_calls == 0
+
+
+async def test_on_demand_starts_the_session_when_a_consumer_opens_the_stream(
     hass, mock_api_client, streams, enable_custom_integrations, socket_enabled
 ):
     entry = MockConfigEntry(
@@ -145,14 +183,11 @@ async def test_on_demand_starts_the_session_only_when_something_asks(
 
     stream = streams[DEVICE_ID]
     assert stream.start_calls == 0
-
-    from homeassistant.components.camera import async_get_stream_source
-
-    await async_get_stream_source(hass, ENTITY_ID)
+    await _open_stream(hass, stream)
     assert stream.start_calls == 1
 
 
-async def test_on_demand_releases_the_session_once_nobody_is_watching(
+async def test_on_demand_releases_the_session_once_the_consumer_has_left(
     hass, mock_api_client, streams, enable_custom_integrations, socket_enabled
 ):
     entry = MockConfigEntry(
@@ -166,9 +201,8 @@ async def test_on_demand_releases_the_session_once_nobody_is_watching(
     await hass.async_block_till_done()
 
     stream = streams[DEVICE_ID]
-    from homeassistant.components.camera import async_get_stream_source
-
-    await async_get_stream_source(hass, ENTITY_ID)
+    await _open_stream(hass, stream)
+    await hass.async_block_till_done()
     assert stream.running is True
 
     async_fire_time_changed(
@@ -176,6 +210,7 @@ async def test_on_demand_releases_the_session_once_nobody_is_watching(
     )
     await hass.async_block_till_done()
     assert stream.stop_calls >= 1
+    assert stream.running is False
 
 
 async def test_keep_connected_never_schedules_an_idle_shutdown(
@@ -203,9 +238,8 @@ async def test_a_viewer_still_watching_defers_the_idle_shutdown(
     await hass.async_block_till_done()
 
     stream = streams[DEVICE_ID]
-    from homeassistant.components.camera import async_get_stream_source
-
-    await async_get_stream_source(hass, ENTITY_ID)
+    await _open_stream(hass, stream)
+    await hass.async_block_till_done()
     stream.viewer_count = 1
 
     async_fire_time_changed(
@@ -233,22 +267,62 @@ async def test_the_camera_offers_a_stream_source_for_ffmpeg_consumers(
     assert source.startswith("http://127.0.0.1:")
 
 
-async def test_asking_for_a_stream_source_brings_the_session_up(
-    hass, mock_api_client, streams, enable_custom_integrations, socket_enabled
+async def test_a_snapshot_of_a_video_camera_is_cut_from_its_last_key_frame(
+    hass, setup_integration, camera_stream
 ):
-    from homeassistant.components.camera import async_get_stream_source
+    camera_stream.deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    image = await async_get_image(hass, ENTITY_ID)
+    assert image.content[:1] == b"\x47", "whatever the decoder wrote is the image"
+    assert camera_stream.start_calls == 0
 
+
+async def test_a_snapshot_can_wake_a_video_camera(
+    hass, mock_api_client, streams, enable_custom_integrations
+):
     entry = MockConfigEntry(
         domain=DOMAIN,
         data=copy.deepcopy(ENTRY_DATA),
-        options={"keep_connected": False},
+        options={"keep_connected": False, "wake_on_snapshot": True},
         unique_id="user_example_com",
     )
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-
     stream = streams[DEVICE_ID]
-    assert stream.start_calls == 0
-    await async_get_stream_source(hass, ENTITY_ID)
+
+    async def first_key_frame(_timeout):
+        stream.deliver_video(video_frame(0, keyframe=True))
+
+    stream.async_wait_for_frame = first_key_frame
+    image = await async_get_image(hass, ENTITY_ID)
+    assert image.content
     assert stream.start_calls == 1
+
+
+async def test_the_mjpeg_endpoint_shows_a_video_camera_one_key_frame_at_a_time(
+    hass, setup_integration, camera_stream, hass_client
+):
+    camera_stream.deliver_video(
+        video_frame(0, keyframe=True),
+        video_frame(1),
+        video_frame(2),
+        video_frame(3, keyframe=True),
+        video_frame(4),
+    )
+    client = await hass_client()
+    response = await client.get(f"/api/camera_proxy_stream/{ENTITY_ID}")
+    assert response.status == 200
+    body = await response.read()
+    assert body.count(b"Content-Type: image/jpeg") == 2
+
+
+async def test_a_key_frame_that_does_not_decode_is_left_out_of_the_mjpeg_stream(
+    hass, setup_integration, camera_stream, hass_client
+):
+    camera_stream.deliver_video(video_frame(0, keyframe=True))
+    decoder = setup_integration.runtime_data.still_decoder
+    decoder.async_decode = AsyncMock(return_value=None)
+    client = await hass_client()
+    response = await client.get(f"/api/camera_proxy_stream/{ENTITY_ID}")
+    assert response.status == 200
+    assert b"image/jpeg" not in await response.read()

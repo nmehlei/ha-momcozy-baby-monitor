@@ -4,6 +4,7 @@ from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.data_entry_flow import FlowResultType
 
 from custom_components.momcozy_baby_monitor.const import (
+    CONF_INCLUDE_AUDIO,
     CONF_KEEP_CONNECTED,
     CONF_MOTION_SENSITIVITY,
     CONF_WAKE_ON_SNAPSHOT,
@@ -41,10 +42,12 @@ async def test_the_options_are_persisted(hass, setup_integration):
             CONF_KEEP_CONNECTED: False,
             CONF_MOTION_SENSITIVITY: 3,
             CONF_WAKE_ON_SNAPSHOT: True,
+            CONF_INCLUDE_AUDIO: False,
         },
     )
     await hass.async_block_till_done()
     assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert setup_integration.options[CONF_INCLUDE_AUDIO] is False
     assert setup_integration.options[CONF_SCAN_INTERVAL] == 120
     assert setup_integration.options[CONF_KEEP_CONNECTED] is False
     assert setup_integration.options[CONF_MOTION_SENSITIVITY] == 3

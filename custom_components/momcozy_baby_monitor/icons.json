@@ -15,6 +15,34 @@
           "on": "mdi:motion-sensor"
         }
       }
+    },
+    "sensor": {
+      "last_event": {
+        "default": "mdi:bell-ring-outline"
+      },
+      "last_event_type": {
+        "default": "mdi:bell-badge-outline",
+        "state": {
+          "motion": "mdi:motion-sensor",
+          "sound": "mdi:volume-high",
+          "cry": "mdi:baby-face-outline"
+        }
+      },
+      "sd_status": {
+        "default": "mdi:micro-sd"
+      },
+      "sd_free": {
+        "default": "mdi:micro-sd"
+      },
+      "sd_used": {
+        "default": "mdi:micro-sd"
+      },
+      "sd_total": {
+        "default": "mdi:micro-sd"
+      },
+      "firmware_version": {
+        "default": "mdi:chip"
+      }
     }
   }
 }

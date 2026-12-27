@@ -75,6 +75,7 @@ class MomcozyBabyMonitorEntity(
             manufacturer=MANUFACTURER,
             model=MODEL,
             serial_number=self._device_id,
+            sw_version=state.get("firmware_version") if state else None,
         )
 
     @property

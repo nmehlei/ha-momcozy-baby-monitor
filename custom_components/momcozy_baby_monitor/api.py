@@ -11,6 +11,7 @@ from tuya_ipc_p2p_sdk import (
     TuyaIpcP2pError,
 )
 
+from .data_points import DP_LAST_EVENT, last_event, state_data_points
 from .exceptions import (
     MomcozyBabyMonitorApiClientAuthenticationError,
     MomcozyBabyMonitorApiClientCommunicationError,
@@ -93,6 +94,13 @@ class MomcozyBabyMonitorApiClient:
                 "name": device.name,
                 "online": device.online,
                 "local_key": device.local_key,
+                "firmware_version": getattr(device, "firmware_version", None),
+                "data_points": state_data_points(
+                    getattr(device, "data_points", None) or {}
+                ),
+                "last_event": last_event(
+                    (getattr(device, "data_points", None) or {}).get(DP_LAST_EVENT)
+                ),
             }
             for device in devices
             if device.device_id in device_ids

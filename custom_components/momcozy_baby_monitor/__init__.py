@@ -14,7 +14,9 @@ from homeassistant.loader import async_get_loaded_integration
 from .api import MomcozyBabyMonitorApiClient
 from .camera_health import MomcozyBabyMonitorCameraHealth
 from .const import (
+    CONF_INCLUDE_AUDIO,
     CONF_MOTION_SENSITIVITY,
+    DEFAULT_INCLUDE_AUDIO,
     DEFAULT_SCAN_INTERVAL_SECONDS,
     DOMAIN,
     LOGGER,
@@ -23,6 +25,7 @@ from .coordinator import MomcozyBabyMonitorDataUpdateCoordinator
 from .data import MomcozyBabyMonitorData
 from .issues import async_clear_camera_issues
 from .options_flow import DEFAULT_MOTION_SENSITIVITY
+from .still_decoder import MomcozyBabyMonitorStillDecoder
 from .stream_server import MomcozyBabyMonitorStreamServer
 
 if TYPE_CHECKING:
@@ -31,7 +34,12 @@ if TYPE_CHECKING:
 
     from .data import MomcozyBabyMonitorConfigData, MomcozyBabyMonitorConfigEntry
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.BUTTON, Platform.CAMERA]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.CAMERA,
+    Platform.SENSOR,
+]
 
 
 async def async_setup_entry(
@@ -70,12 +78,16 @@ async def async_setup_entry(
         for camera in config["cameras"]
     }
     stream_server = MomcozyBabyMonitorStreamServer(
-        hass, streams, get_ffmpeg_manager(hass).binary
+        hass,
+        streams,
+        get_ffmpeg_manager(hass).binary,
+        include_audio=entry.options.get(CONF_INCLUDE_AUDIO, DEFAULT_INCLUDE_AUDIO),
     )
     entry.runtime_data = MomcozyBabyMonitorData(
         client=client,
         coordinator=coordinator,
         integration=async_get_loaded_integration(hass, entry.domain),
+        still_decoder=MomcozyBabyMonitorStillDecoder(get_ffmpeg_manager(hass).binary),
         stream_server=stream_server,
         streams=streams,
     )

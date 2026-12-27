@@ -12,3 +12,4 @@ class MomcozyBabyMonitorOptionsData(TypedDict, total=False):
     keep_connected: NotRequired[bool]
     motion_sensitivity: NotRequired[float]
     wake_on_snapshot: NotRequired[bool]
+    include_audio: NotRequired[bool]
