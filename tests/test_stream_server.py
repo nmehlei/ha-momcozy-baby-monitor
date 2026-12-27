@@ -11,7 +11,7 @@ from custom_components.momcozy_baby_monitor.stream_server import (
     OUTPUT_FRAME_RATE,
     encoder_arguments,
 )
-from tests.doubles import DEVICE_ID, JPEG
+from tests.doubles import DEVICE_ID, JPEG, video_frame
 
 
 async def _read_encoded(
@@ -154,3 +154,55 @@ async def test_nothing_binds_a_port_until_a_url_is_asked_for(
     assert stream_server._runner is None
     assert await stream_server.async_url("not-a-camera") is None
     assert stream_server._runner is None
+
+
+async def _read_all(url: str, deadline_seconds: float = 30.0) -> bytes:
+    """Read a stream the server ends by itself."""
+    async with aiohttp.ClientSession() as session, session.get(url) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "video/mp2t"
+        async with asyncio.timeout(deadline_seconds):
+            return await response.read()
+
+
+async def test_an_h264_camera_is_passed_through_without_an_encoder(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    camera_stream.deliver_video(
+        video_frame(0, codec="h264", keyframe=True), video_frame(1, codec="h264")
+    )
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert len(body) % 188 == 0
+    assert body[0] == 0x47
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_an_h265_camera_is_passed_through_without_an_encoder(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream, fake_encoder
+):
+    camera_stream.deliver_video(video_frame(0, keyframe=True), video_frame(1))
+    body = await _read_all(await stream_server.async_url(DEVICE_ID))
+    assert len(body) % 188 == 0
+    assert b"frame-0-" in body
+    assert b"frame-1-" in body
+    assert not Path(str(fake_encoder) + ".pid").exists()
+
+
+async def test_a_video_camera_whose_key_frame_is_gone_is_refused(
+    hass, setup_integration, stream_server, socket_enabled, camera_stream
+):
+    calls = 0
+
+    async def no_image(_timeout):
+        nonlocal calls
+        calls += 1
+
+    camera_stream.async_wait_for_frame = no_image
+    async with (
+        aiohttp.ClientSession() as session,
+        session.get(await stream_server.async_url(DEVICE_ID)) as response,
+    ):
+        assert response.status == 503
+    assert calls == 1

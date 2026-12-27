@@ -10,8 +10,11 @@ from typing import TYPE_CHECKING
 from aiohttp import web
 
 from .const import LOGGER
+from .mpegts_muxer import MomcozyBabyMonitorMpegTsMuxer
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from homeassistant.core import HomeAssistant
     from tuya_ipc_p2p_sdk import CameraStream
 
@@ -168,7 +171,9 @@ class MomcozyBabyMonitorStreamServer:
         if not stream.running:
             await stream.async_start()
         if await stream.async_wait_for_frame(_WARMUP_SECONDS) is None:
-            raise web.HTTPServiceUnavailable
+            if stream.last_keyframe is None:
+                raise web.HTTPServiceUnavailable
+            return await _async_serve_video(request, stream)
 
         process = await asyncio.create_subprocess_exec(
             self._ffmpeg_binary,
@@ -191,6 +196,38 @@ class MomcozyBabyMonitorStreamServer:
                 await feeder
             await _async_terminate(process)
         return response
+
+
+async def _async_serve_video(
+    request: web.Request, stream: CameraStream
+) -> web.StreamResponse:
+    """
+    Pass an H.264 or H.265 camera's stream through, wrapped in MPEG-TS.
+
+    Nothing is transcoded, so whether the picture shows is up to the viewer's
+    decoder, which for H.265 not every browser has. The response ends with the
+    session: the next one is a new stream, and a consumer that reconnects gets
+    it from its first key frame.
+    """
+    response = web.StreamResponse(
+        headers={"Content-Type": "video/mp2t", "Cache-Control": "no-cache"}
+    )
+    await response.prepare(request)
+    with contextlib.suppress(
+        TimeoutError, ConnectionResetError, ConnectionError, BrokenPipeError
+    ):
+        async for packets in _async_feed_video(stream):
+            await response.write(packets)
+    return response
+
+
+async def _async_feed_video(stream: CameraStream) -> AsyncIterator[bytes]:
+    """Yield one camera's video stream as MPEG-TS, until its session ends."""
+    muxer: MomcozyBabyMonitorMpegTsMuxer | None = None
+    async for frame in stream.async_video_frames():
+        if muxer is None:
+            muxer = MomcozyBabyMonitorMpegTsMuxer(frame.codec)
+        yield muxer.mux(frame)
 
 
 async def _async_feed_encoder(
